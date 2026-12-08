@@ -1,0 +1,12 @@
+# your writing and everything made from it never gets committed
+samples/*
+!samples/README.md
+build/
+dist/
+STYLE.md
+draft.md
+draft.best.md
+
+__pycache__/
+*.pyc
+.DS_Store
