@@ -97,6 +97,8 @@ def ingest(corpus_dir: Path) -> list[dict]:
     for path in sorted(corpus_dir.iterdir()):
         if path.name.startswith(".") or path.suffix.lower() not in EXTRACTORS:
             continue
+        if path.name.lower() == "readme.md":
+            continue  # the folder's instructions, not the writer's writing
         try:
             raw = EXTRACTORS[path.suffix.lower()](path)
         except SystemExit:
