@@ -6,13 +6,15 @@ GPT-6.2 Sol, Grok 4.7, anything OpenCode or OpenRouter offers, or simply the mod
 session already runs.
 
 Every draft is written, scored against a stylometric fingerprint of your real writing, and revised
-until it reads like you. What comes out is plain text, as you would type it: no title, no Markdown,
-no curly quotes or long dashes.
+until it reads like you. What comes out is text as you would type it: keyboard characters only, and
+formatted the way a person formats a document in Google Docs (a title, headings, bold, lists, a
+table) where you would format it, or where you ask for it. Never the formatting only a model
+produces.
 
-This is version 2.1 of [write-as-me](https://github.com/masluny/write-as-me): the same scorer, plus
+This is version 2.2 of [write-as-me](https://github.com/masluny/write-as-me): the same scorer, plus
 everything learned running it as a web app: a fixed write -> score -> revise loop, model choice, PDF
 samples read as real paragraphs, checks against copying your samples or reusing your slips, scoring
-by genre, and plain-text output.
+by genre and, new in 2.2, formatted output.
 
 ## Quickstart
 
@@ -56,6 +58,41 @@ in with a quick `claude -p hi`, `grok -p hi` or `codex exec hi`.
 You can also switch per request: *"write it as me, with grok"*. The skill passes
 `--engine grok:<model>` for that one text.
 
+## Formatting
+
+A draft can be formatted, but only with what a person does in a document editor such as Google
+Docs, from the keyboard and the toolbar. It comes as Markdown, limited to the part Google Docs
+reads itself:
+
+| In the draft | In the document |
+|--------------|-----------------|
+| `# Title`, `## Heading`, `### Subheading` | title and headings |
+| `**bold**`, `*italics*` | bold, italics |
+| `- item`, `1. item` (indent to nest) | bulleted and numbered lists |
+| `\| a \| b \|` rows | a simple table |
+| `[text](https://...)` | a link, only to an address your request gives |
+
+Everything else a model likes to add goes before you see it: horizontal rules, block quotes, code,
+footnotes, HTML, emoji, curly quotes, long dashes and the one-character ellipsis.
+
+How much formatting a text gets follows **your samples and your request**:
+
+- each format is allowed at your own rate in your samples of that genre, or at what is usual for
+  such a text when your samples don't show more: an email stays plain paragraphs, an essay may get a
+  title, a report a title, a few headings and a list;
+- anything the request asks for in so many words is used: *"with a table"*, *"in bullet points"*,
+  *"z nagłówkami"*, *"w punktach"*; *"plain text"* / *"bez formatowania"* turns it all off;
+- the scorer measures your running prose only, as it does in your samples, and formatting past
+  the allowance is a note to fix like any other (bold sprinkled through paragraphs, bold labels on
+  list items, headings over a short email).
+
+To put a draft into Google Docs formatted: turn on Tools > Preferences > Enable Markdown once, then
+right-click > Paste from Markdown. For plain text (a form, a chat box), ask for it, add `--plain`
+to `write.py` or `check.py`, or build with `--plain` to make it the default.
+
+`.docx` samples keep their formatting when they're read (headings, lists, bold, italics, tables), so
+the skill sees how you format a document. PDFs and `.txt` keep only their titles and lists.
+
 ## What `build.py` does
 
 ```
@@ -91,6 +128,8 @@ S=~/.claude/skills/write-as-alex/scripts
 python3 $S/write.py "Report on our first sprint: 7 of 10 tasks done" --kind Report --engine codex:gpt-6.2-sol
 python3 $S/write.py --change "make it shorter" --base report.txt --kind Report
 python3 $S/check.py my_draft.md --kind Email --fix
+python3 $S/check.py --brief --kind Report --request "report on the sprint, with a table"   # what formatting fits
+python3 $S/write.py "Note for the team about Friday" --plain                               # no formatting
 ```
 
 ## The checks
@@ -105,8 +144,9 @@ penalties for AI tells above your own rate. Around it, each pass is also checked
 - **AI patterns**: the common ones from Wikipedia's "Signs of AI writing", allowed at your own rate;
 - **genre**: an email is held to your emails, not your reports; a genre you have no sample of is
   written with more slack;
-- **plain text**: every draft is turned into keyboard characters and plain paragraphs before it's
-  scored or shown.
+- **formatting**: every draft is turned into keyboard characters and the formatting a document
+  editor has before it's scored or shown, and checked against what you and the request allow (see
+  [Formatting](#formatting)).
 
 `python3 tools/eval.py` shows how well the scorer tells your writing from AI text (ROC-AUC,
 leave-one-out); `build.py` runs it to set your pass score.

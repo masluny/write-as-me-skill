@@ -30,6 +30,7 @@ import engines  # noqa: E402
 import genres  # noqa: E402
 import kit  # noqa: E402
 import score as scorer  # noqa: E402
+import typed  # noqa: E402
 import voice_checks  # noqa: E402
 from plain import plain  # noqa: E402
 
@@ -54,6 +55,8 @@ class Writer:
         self.samples = json.loads((assets / "samples.json").read_text(encoding="utf-8"))
         style = skill_dir / "references" / "STYLE.md"
         self.style = style.read_text(encoding="utf-8") if style.exists() else None
+        self.plain = bool(self.config.get("plain"))
+        self.formats = typed.baseline(self.samples)
 
     def kinds(self) -> list[str]:
         return sorted({s["genre"] for s in self.samples})
@@ -66,8 +69,8 @@ class Writer:
                 return kind
         return "Other"
 
-    def setup(self, kind: str, request: str, avoid_ai: bool) -> dict:
-        """The measures for one draft of this kind (see genres.py and voice_checks.py)."""
+    def setup(self, kind: str, request: str, avoid_ai: bool, plain_text: bool | None = None) -> dict:
+        """The measures for one draft of this kind (see genres.py, voice_checks.py and typed.py)."""
         fp = genres.fingerprint(kit.for_genre(self.fp_all, kind), self.samples, kind)
         if voice_checks.personal(request):
             # a text about the writer needs "I" however impersonal their samples of this genre are
@@ -78,6 +81,8 @@ class Writer:
             "voice": voice_checks.for_kind(voice_checks.baseline(self.samples), self.samples, kind),
             "ai": ai_patterns.baseline(self.samples) if avoid_ai else None,
             "mirrored": kit.pick_samples(self.samples, kind),
+            "plain": self.plain if plain_text is None else plain_text,
+            "format": typed.allowance(self.formats, kind, request),
         }
 
     def system(self, ctx: dict) -> str:
@@ -94,11 +99,13 @@ class Writer:
             "mention; keep those parts general. "
             + ("" if ctx["ai"] else "Avoid AI-tell words (delve, pivotal, underscore, showcase, tapestry, crucial...), "
                "em dashes and 'not only X but also Y' unless the writer uses them.")
-            + "\n\nAnswer with the text only: no title, no preamble, no notes. Plain text, as typed in a simple "
-            "text box: paragraphs separated by one blank line; no headings, subject line, bullet or numbered lists, "
-            "bold, italics or other Markdown. Use only characters on an ordinary keyboard: straight quotes ' and \", "
+            + "\n\nAnswer with the text only: no preamble, no notes, no subject line. "
+            + ("Plain text, as typed in a simple text box: paragraphs separated by one blank line; no title, headings, "
+               "bullet or numbered lists, bold, italics or other Markdown. " if ctx["plain"] else "")
+            + "Use only characters on an ordinary keyboard: straight quotes ' and \", "
             "a plain hyphen - (never long dashes), three dots ... (never the single ellipsis character), ordinary "
             "spaces, no emoji. Do not use any tools: just answer with the text.\n\n"
+            + ("" if ctx["plain"] else typed.prompt_block(name, ctx["format"], kind) + "\n\n")
             + voice_checks.prompt_block(name, ctx["voice"]) + "\n\n"
             + (genre_note + "\n\n" if genre_note else "")
             + (ai_patterns.prompt_block(name, ctx["ai"]) + "\n\n" if ctx["ai"] else "")
@@ -109,15 +116,17 @@ class Writer:
 
     def check(self, text: str, ctx: dict) -> dict:
         """Score a draft and run the checks the scorer alone can't: copying, borrowed slips, AI
-        patterns. Returns the scorer's result with the extra notes in front and `rank`, what the
-        best pass is chosen by."""
-        res = scorer.score(text, ctx["fp"])
-        copies = kit.copied(text, self.samples)
+        patterns, formatting. The scorer reads the running prose only, as it did in the samples; the
+        other checks read every word. Returns the scorer's result with the extra notes in front and
+        `rank`, what the best pass is chosen by."""
+        res = scorer.score(typed.measured(text), ctx["fp"])
+        words = typed.unmark(text)
+        copies = kit.copied(words, self.samples)
         if copies:
             res["pass"] = False
             res["notes"].insert(0, "Copied word for word from the samples; say it in new words: "
                                 + " | ".join(f'"{c}"' for c in copies[:4]))
-        vc = voice_checks.check(text, ctx["voice"])
+        vc = voice_checks.check(words, ctx["voice"])
         vx = voice_checks.excess(vc)
         if vx:
             for note in reversed(voice_checks.revision_notes(vc, self.name)):
@@ -129,8 +138,15 @@ class Writer:
             res["notes"].insert(0, ai_patterns.revision_note(ai))
             if ai["excess"] >= 2:
                 res["pass"] = False
+        fmt = None if ctx["plain"] else typed.check(text, ctx["format"])
+        if fmt and fmt["excess"]:
+            for note in reversed(typed.revision_notes(fmt, self.name, ctx["kind"])):
+                res["notes"].insert(0, note)
+            res["pass"] = False
         res["copied"] = copies
-        res["rank"] = res["overall"] - 5.0 * len(copies) - 3.0 * vx - (3.0 * ai["excess"] if ai else 0.0)
+        res["format"] = fmt
+        res["rank"] = (res["overall"] - 5.0 * len(copies) - 3.0 * vx - (3.0 * ai["excess"] if ai else 0.0)
+                       - (3.0 * fmt["excess"] if fmt else 0.0))
         return res
 
 
@@ -152,6 +168,7 @@ def main() -> None:
     ap.add_argument("--passes", type=int, help="most passes (default from config, 3)")
     ap.add_argument("--change", help="a change to make to --base instead of a new text")
     ap.add_argument("--base", type=Path, help="the text to change, with --change")
+    ap.add_argument("--plain", action="store_true", help="plain text: no title, headings, lists or other formatting")
     ap.add_argument("--out", type=Path, help="also write the best text here")
     ap.add_argument("--json", action="store_true", help="print a JSON summary instead of the text")
     ap.add_argument("--skill-dir", type=Path, default=default_skill_dir())
@@ -166,13 +183,14 @@ def main() -> None:
     passes = max(1, args.passes or cfg.get("passes", 3))
     request = args.request or ""
     kind = (args.kind or w.kind_for(request + " " + (args.change or ""))).capitalize()
-    ctx = w.setup(kind, request, cfg.get("avoid_ai", True))
+    ctx = w.setup(kind, request + " " + (args.change or ""), cfg.get("avoid_ai", True), args.plain or w.plain)
     system = w.system(ctx)
+    tidy = plain if ctx["plain"] else typed.typed
 
     if args.change:
         if not args.base or not args.base.exists():
             ap.error("--change needs --base, the text to change")
-        base = plain(args.base.read_text(encoding="utf-8"))
+        base = tidy(args.base.read_text(encoding="utf-8"))
         first = (f"Here is a {kind.lower()} written as {w.name}:\n\n{base}\n\nChange it: {args.change}\n\n"
                  f"Keep everything else, and keep it in {w.name}'s voice.")
     else:
@@ -183,7 +201,7 @@ def main() -> None:
     prompt = first
     for n in range(1, passes + 1):
         try:
-            text = plain(kit._strip(engines.write(spec, system, prompt, effort)))
+            text = kit._strip(engines.write(spec, system, prompt, effort), ctx["plain"])
         except engines.EngineError as e:
             if best is not None:
                 log(f"  pass {n}: {e}; keeping the best so far")
@@ -194,9 +212,13 @@ def main() -> None:
         res = w.check(text, ctx)
         runs.append({"pass": n, "text": text, "overall": res["overall"], "band": res["band"],
                      "target": res["target"], "passed": res["pass"], "words": res["n_words"],
-                     "notes": res["notes"][:8], "rank": res["rank"]})
+                     "notes": res["notes"][:8], "rank": res["rank"],
+                     "format": {k: v for k, v in (res["format"] or {}).get("features", {}).items()
+                                if v and k not in ("words", "urls")}})
+        shape = ", ".join("title" if k == "title" else f"{v} {k[:-1] if v == 1 and k in ('headings', 'lists', 'links') else k}"
+                          for k, v in runs[-1]["format"].items())
         log(f"  pass {n}: {res['overall']}/100 ({res['band']}), {res['n_words']} words"
-            + (", above target" if res["pass"] else ""))
+            + (f" ({shape})" if shape else "") + (", above target" if res["pass"] else ""))
         if best is None or res["rank"] > best["rank"]:
             best, flat = runs[-1], 0
         else:

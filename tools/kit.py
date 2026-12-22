@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from plain import plain
+from typed import LIST_LINE as _ITEM, is_heading_line as _is_heading, prose as _prose, typed
 
 SAMPLE_WORDS_IN_PROMPT = 700
 
@@ -26,17 +27,6 @@ def clean(text: str) -> str:
 _END = re.compile(r"[.!?…][\"')\]”’]*$")
 
 
-_ITEM = re.compile(r"^([-*•–]\s|\d+[.)]\s|[a-z][.)]\s)")
-
-
-def _is_heading(line: str) -> bool:
-    """A title line, not prose: '# Essay', '1. The problem', 'Introduction'."""
-    s = line.strip()
-    if s.startswith("#") or re.fullmatch(r"\d+(\.\d+)*[.)]?", s):
-        return True
-    return len(s.split()) <= 8 and not re.search(r"[.!?:,;…\"'”’]$", s) and s[:1].isupper() | s[:1].isdigit()
-
-
 def reflow(text: str) -> str:
     """Gives a pasted sample real paragraphs (blank lines between them), whatever it came as.
 
@@ -51,6 +41,9 @@ def reflow(text: str) -> str:
         lines = [l.strip() for l in block.split("\n") if l.strip()]
         if len(lines) < 2:
             out += lines
+            continue
+        if all(l.startswith("|") for l in lines):     # a table (from a .docx or Markdown) stays a table
+            out.append("\n".join(lines))
             continue
         widths = sorted(len(l) for l in lines)
         width = widths[int(0.9 * (len(widths) - 1))]
@@ -79,8 +72,9 @@ def reflow(text: str) -> str:
 
 
 def prose(text: str) -> str:
-    """The sample's running prose, without titles and list items: what the measurements read."""
-    return "\n\n".join(p for p in text.split("\n\n") if not _is_heading(p) and not _ITEM.match(p))
+    """The running prose, without titles, headings, list items and tables: what the measurements
+    read, in a sample and in a draft alike (typed.prose)."""
+    return _prose(text)
 
 
 def _samples_block(samples: list[dict], budget_words: int) -> str:
@@ -163,7 +157,7 @@ def pick_samples(samples: list[dict], kind: str, k: int = 2) -> list[dict]:
     return (same + rest)[:k]
 
 
-def _strip(text: str) -> str:
+def _strip(text: str, plain_text: bool = False) -> str:
     """Drop a code fence or a 'Here is…' line the model sometimes wraps the draft in."""
     text = text.strip()
     m = re.fullmatch(r"```[a-z]*\n(.*?)\n```", text, re.S)
@@ -172,5 +166,6 @@ def _strip(text: str) -> str:
     first, _, rest = text.partition("\n")
     if re.match(r"(?i)^(here('s| is)|sure[,!])", first) and rest.strip():
         text = rest.strip()
-    # Plain typed text only: no title, headings, Markdown or characters a keyboard doesn't type.
-    return plain(clean(text))
+    # Typed text only: keyboard characters, and only the formatting a person gives a document
+    # (typed.py); with plain_text, no formatting at all (plain.py).
+    return plain(clean(text)) if plain_text else typed(clean(text))

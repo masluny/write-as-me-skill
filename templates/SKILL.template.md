@@ -32,9 +32,22 @@ To change a draft ("shorter", "more formal", "add the date"), save it to a file 
 python3 "{{DIR}}/scripts/write.py" --change "make it shorter" --base draft.txt --kind Email
 ```
 
+## Formatting
+
+A text can be formatted, but only the way a person formats a document in an editor such as Google
+Docs, written as Markdown: `#` for a title, `##`/`###` for headings, `**bold**`, `*italics*`, `- ` and
+`1. ` lists, `|` tables, `[text](address)` links. Nothing a person doesn't type: no horizontal rules,
+block quotes, code, emoji, curly quotes or long dashes. How much of it a text gets follows
+{{WRITER}}'s samples of the genre and the request: an email stays plain paragraphs, a report may
+get a title and headings, and anything the request asks for ("with a table", "in bullet points",
+"z nagłówkami") is used. The scripts check it and say what goes too far.
+
+If the user wants plain text (a form, a text box, a message), add `--plain` to the command.
+
 ## Delivering
 
-Give the text exactly as the script prints it: plain paragraphs with only keyboard characters (no
-title, headings, Markdown, curly quotes or long dashes). Then one line:
-`Resemblance: <score>/100 (<band>)`. Don't polish the voice away afterwards: the slips and the
+Give the text exactly as the script prints it, Markdown and all: it shows as formatted text, and in
+Google Docs it pastes formatted with right-click > Paste from Markdown (turned on in Tools >
+Preferences > Enable Markdown). Don't add formatting of your own, and don't take any off. Then one
+line: `Resemblance: <score>/100 (<band>)`. Don't polish the voice away afterwards: the slips and the
 rhythm are the point.

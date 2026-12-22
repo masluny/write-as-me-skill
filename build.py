@@ -41,9 +41,9 @@ import corpus_ingest  # noqa: E402
 import engines  # noqa: E402
 import kit  # noqa: E402
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 MIN_SAMPLES, MIN_WORDS = 3, 300
-SCRIPTS = ["write.py", "check.py", "engines.py", "kit.py", "plain.py", "voice_checks.py", "ai_patterns.py",
+SCRIPTS = ["write.py", "check.py", "engines.py", "kit.py", "plain.py", "typed.py", "voice_checks.py", "ai_patterns.py",
            "genres.py", "score.py", "stylometry.py", "words.txt.gz", "words_modern.txt.gz"]
 HOME = Path.home()
 AGENTS = {
@@ -125,8 +125,8 @@ def style_guide(writer: str, docs: list[dict], profile: dict, spec: str | None, 
         "Treat quirks as features to preserve, not errors to fix: unusual grammar, punctuation habits, "
         "spelling slips, capitalisation, filler phrases. Say how often each appears.\n\n"
         "Sections: 1. The non-negotiables (5-8 habits that show in all their genres). 2. Structure by genre (how they "
-        "open, develop and close each genre in the samples, with their actual phrases; a habit seen in one genre only "
-        "belongs to that genre, so say which). 3. Sentences and rhythm. 4. Voice and stance. 5. Vocabulary they use, "
+        "open, develop and close each genre in the samples, with their actual phrases, and the formatting they give it: "
+        "a title, headings, lists, bold, or none; a habit seen in one genre only belongs to that genre, so say which). 3. Sentences and rhythm. 4. Voice and stance. 5. Vocabulary they use, "
         "and fancy synonyms to avoid. 6. Quirks to preserve: the kinds of slips and odd constructions they make and "
         "how often, one quoted example per kind. Say that each specific slip or odd line appears once in the samples, "
         "so a draft should make new ones of the same kind, never reuse these. 7. Anti-patterns that would give away "
@@ -174,7 +174,8 @@ def render(writer: str, name: str, kinds: list[str], dir_text: str, spec: str, p
 
 
 def package(dst: Path, *, writer: str, name: str, docs: list[dict], profile: dict, style: Path | None,
-            spec: str, effort: str | None, passes: int, avoid_ai: bool, agent: str, dir_text: str) -> None:
+            spec: str, effort: str | None, passes: int, avoid_ai: bool, plain: bool, agent: str,
+            dir_text: str) -> None:
     if dst.exists():
         shutil.rmtree(dst)
     for sub in ("scripts", "assets", "references"):
@@ -188,7 +189,7 @@ def package(dst: Path, *, writer: str, name: str, docs: list[dict], profile: dic
     (dst / "assets" / "profile.json").write_text(json.dumps(profile, indent=1), encoding="utf-8")
     (dst / "assets" / "samples.json").write_text(json.dumps(samples, ensure_ascii=False, indent=1), encoding="utf-8")
     config = {"writer": writer, "engine": spec, "effort": effort, "passes": passes, "avoid_ai": avoid_ai,
-              "agent": agent, "built_by": "write-as-me-skill", "version": VERSION}
+              "plain": plain, "agent": agent, "built_by": "write-as-me-skill", "version": VERSION}
     (dst / "assets" / "config.json").write_text(json.dumps(config, indent=1), encoding="utf-8")
     if style:
         shutil.copy2(style, dst / "references" / "STYLE.md")
@@ -230,6 +231,9 @@ def main() -> None:
                                            "above, else the first agent installed)")
     ap.add_argument("--restyle", action="store_true", help="write a new STYLE.md even if there is one")
     ap.add_argument("--no-avoid-ai", action="store_true", help="don't check drafts for common AI patterns")
+    ap.add_argument("--plain", action="store_true", help="the skills write plain text, with no title, headings, "
+                                                         "lists or bold (without it they format the way the writer "
+                                                         "does; write.py --plain does it for one text)")
     ap.add_argument("--install", default="", help="claude, codex, grok (comma-separated) or all")
     args = ap.parse_args()
 
@@ -259,7 +263,7 @@ def main() -> None:
     out = DIST / name
     out.mkdir(parents=True, exist_ok=True)
     common = dict(writer=args.writer, name=name, docs=docs, profile=profile, style=style, effort=args.effort,
-                  passes=args.passes, avoid_ai=not args.no_avoid_ai)
+                  passes=args.passes, avoid_ai=not args.no_avoid_ai, plain=args.plain)
     say("5. Skills:")
     for agent, (home_dir, _, label) in AGENTS.items():
         target = home_dir / name

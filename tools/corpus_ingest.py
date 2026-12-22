@@ -58,13 +58,109 @@ def extract_pdf(path: Path) -> str:
     return "\n".join(parts)
 
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def _numbering(d) -> dict:
+    """(numId, level) -> its number format ('bullet', 'decimal', ...) from the document's lists."""
+    try:
+        root = d.part.numbering_part.element
+    except Exception:  # noqa: BLE001 - a document with no lists has no numbering part
+        return {}
+    levels = {}
+    for an in root.findall(_W + "abstractNum"):
+        fmts = {}
+        for lvl in an.findall(_W + "lvl"):
+            f = lvl.find(_W + "numFmt")
+            fmts[int(lvl.get(_W + "ilvl", 0))] = f.get(_W + "val") if f is not None else "bullet"
+        levels[an.get(_W + "abstractNumId")] = fmts
+    out = {}
+    for num in root.findall(_W + "num"):
+        a = num.find(_W + "abstractNumId")
+        if a is not None:
+            for ilvl, fmt in levels.get(a.get(_W + "val"), {}).items():
+                out[(int(num.get(_W + "numId")), ilvl)] = fmt
+    return out
+
+
+def _runs_md(par) -> str:
+    """A paragraph's text with its bold, italics and links written as Markdown."""
+    from docx.text.run import Run
+    parts = []
+    items = par.iter_inner_content() if hasattr(par, "iter_inner_content") else par.runs
+    for it in items:
+        if isinstance(it, Run):
+            text, bold, italic = it.text, bool(it.bold), bool(it.italic)
+        else:  # a hyperlink
+            url = getattr(it, "url", "") or getattr(it, "address", "")
+            text, bold, italic = (f"[{it.text}]({url})" if url and it.text.strip() else it.text), False, False
+        if parts and parts[-1][1:] == (bold, italic):
+            parts[-1][0] += text
+        else:
+            parts.append([text, bold, italic])
+    out = []
+    for text, bold, italic in parts:
+        mark = ("**" if bold else "") + ("*" if italic else "")
+        core = text.strip()
+        if not mark or not core:
+            out.append(text)
+            continue
+        lead, tail = text[:len(text) - len(text.lstrip())], text[len(text.rstrip()):]
+        out.append(f"{lead}{mark}{core}{mark[::-1]}{tail}")
+    return "".join(out)
+
+
 def extract_docx(path: Path) -> str:
+    """The text of a .docx with the formatting its writer gave it, as Markdown: headings, bulleted
+    and numbered lists, bold, italics, links and tables. So the samples show how they format a
+    document; the measurements still read only the running prose."""
     try:
         import docx
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
     except ImportError:
         sys.exit("DOCX input needs python-docx:  pip install python-docx")
     d = docx.Document(str(path))
-    return "\n\n".join(p.text for p in d.paragraphs)
+    fmts = _numbering(d)
+    counters: dict = {}
+    out = []
+    for el in d.element.body.iterchildren():
+        tag = el.tag.rsplit("}", 1)[-1]
+        if tag == "tbl":
+            rows = [[" ".join(c.text.split()).replace("|", "/") for c in r.cells] for r in Table(el, d).rows]
+            if rows:
+                lines = ["| " + " | ".join(r) + " |" for r in rows]
+                lines.insert(1, "| " + " | ".join("---" for _ in rows[0]) + " |")
+                out.append("\n".join(lines))
+            continue
+        if tag != "p":
+            continue
+        par = Paragraph(el, d)
+        text = _runs_md(par).strip()
+        if not text:
+            continue
+        style = (par.style.name if par.style is not None else "") or ""
+        m = re.match(r"(?i)heading (\d)", style)
+        if style.lower() in ("title", "subtitle") or m:
+            level = 1 if style.lower() == "title" else 2 if style.lower() == "subtitle" else min(6, int(m.group(1)))
+            out.append("#" * level + " " + par.text.strip())
+            continue
+        ppr = el.pPr
+        num = ppr.numPr if ppr is not None else None
+        if num is not None and num.numId is not None and num.numId.val:
+            nid, lvl = num.numId.val, num.ilvl.val if num.ilvl is not None else 0
+            fmt = fmts.get((nid, lvl), "bullet")
+        elif "list bullet" in style.lower() or "list number" in style.lower():
+            nid, lvl, fmt = style, 0, "decimal" if "number" in style.lower() else "bullet"
+        else:
+            out.append(text)
+            continue
+        n = counters[(nid, lvl)] = counters.get((nid, lvl), 0) + 1
+        for key in [k for k in counters if k[0] == nid and k[1] > lvl]:
+            del counters[key]
+        marker = "-" if fmt in ("bullet", "none") else f"{n}."
+        out.append("    " * min(lvl, 2) + f"{marker} {text}")
+    return "\n\n".join(out)
 
 
 def extract_text_file(path: Path) -> str:

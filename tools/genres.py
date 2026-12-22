@@ -56,6 +56,8 @@ def phrases(sig: list[str], samples: list[dict], kind: str) -> list[str]:
 
 def _first_words(text: str, n: int = 2) -> str | None:
     for line in text.split("\n"):
+        if re.match(r"\s*(#|\||[-*•]\s|\d+[.)]\s)", line):
+            continue  # a heading, a table row or a list item isn't how the text opens either
         w = re.findall(r"[A-Za-z']+", line)
         if len(w) >= 4:  # a title or a lone greeting line isn't how the text opens
             return " ".join(w[:n]).lower()

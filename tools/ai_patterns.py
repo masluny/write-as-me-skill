@@ -40,7 +40,7 @@ GROUPS = {
     "chatbot": ("Chatbot phrases", "write it as a person would, or cut it"),
     "closers": ("Summing-up closers", "end the way the writer ends"),
     "vague": ("Vague authorities", "name who, or leave it out"),
-    "markdown": ("Markdown formatting", "write plain paragraphs"),
+    "formatting": ("Formatting by reflex", "start the item with its words, unbolded, or write it as a sentence"),
 }
 
 PATTERNS: list[Pattern] = [
@@ -103,11 +103,16 @@ PATTERNS: list[Pattern] = [
     # vague authorities
     _p("experts say", "vague", r"\b(?:experts|critics|observers|scholars|researchers) (?:say|argue|agree|believe|suggest|note|have noted)\b"),
     _p("studies show", "vague", r"\b(?:studies|research) (?:shows?|suggests?|has shown|indicates?)\b"),
-    # Markdown
-    _p("**bold**", "markdown", r"\*\*[^*\n]+\*\*", flags=0),
-    _p("# heading", "markdown", r"^#{1,6} .*$", flags=re.M),
-    _p("bullet list", "markdown", r"^[ \t]*(?:[-*•]|\d+\.) \S.*$", flags=re.M),
+    # Formatting (how much of it a text may have is typed.py's check; this is the AI habit)
+    _p("bold labels on list items", "formatting", r"^[ \t]*(?:[-*]|\d+\.)[ \t]+\*\*[^*\n]+\*\*", flags=re.M),
 ]
+
+
+def _texts(text: str) -> tuple[str, str]:
+    """The text as typed (for the formatting patterns) and with the formatting off (for the rest)."""
+    from typed import typed, unmark
+    t = typed(text)
+    return t, unmark(t)
 
 
 def _words(text: str) -> int:
@@ -116,8 +121,12 @@ def _words(text: str) -> int:
 
 def baseline(samples: list[dict]) -> dict:
     """How often the writer does each pattern: hits and words over all their samples."""
-    text = "\n\n".join(s["text"] for s in samples)
-    return {"words": _words(text), "hits": {p.key: len(p.regex.findall(text)) for p in PATTERNS}}
+    from typed import typed, unmark
+    raw = "\n\n".join(s["text"] for s in samples)
+    formatted = "\n\n".join(typed(s["text"]) for s in samples)
+    flat = unmark(raw)
+    return {"words": _words(flat),
+            "hits": {p.key: len(p.regex.findall(formatted if p.group == "formatting" else flat)) for p in PATTERNS}}
 
 
 def allowed(p: Pattern, base: dict, draft_words: int) -> int:
@@ -130,13 +139,15 @@ def allowed(p: Pattern, base: dict, draft_words: int) -> int:
 
 def check(text: str, base: dict) -> dict:
     """The draft's patterns above the writer's rate, by family, with what was found."""
-    n = _words(text)
+    formatted, flat = _texts(text)
+    n = _words(flat)
     groups: dict[str, dict] = {}
     total = excess = 0
     expected = 0.0
     for p in PATTERNS:
         expected += base["hits"].get(p.key, 0) * n / base["words"]
-        found = [m.group(0).strip().strip(",").strip() for m in p.regex.finditer(text)]
+        found = [m.group(0).strip().strip(",").strip()
+                 for m in p.regex.finditer(formatted if p.group == "formatting" else flat)]
         if not found:
             continue
         total += len(found)
@@ -173,7 +184,7 @@ CHECKLIST = """Write like a person, not a language model. Things models overuse 
 - chatbot lines: "I hope this email finds you well", "feel free to", "don't hesitate to", "if you have any questions"
 - a last paragraph that sums everything up ("In conclusion", "Overall", "Ultimately") or an upbeat outlook ("despite these challenges", "the future looks bright")
 - vague authorities: "experts say", "studies show"
-- Markdown: bold, headings, bullet lists
+- formatting by reflex: bold phrases sprinkled through paragraphs, bold labels opening list items ("**Speed:** ..."), headings over a short text, a list where a person would write sentences
 - swapping in synonyms to avoid repeating a word; repeat the plain word like people do
 Prefer plain verbs (is, has, use, try, help) and the concrete fact over the impressive-sounding one."""
 

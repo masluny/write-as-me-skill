@@ -10,6 +10,8 @@ It writes, scores and revises on its own (up to {{PASSES}} passes, keeping the b
 text on stdout and the score on stderr. It takes a minute or two; don't write the text yourself
 meanwhile.
 
+Add `--plain` when the user wants plain text with no formatting.
+
 If the user names another model for this request ("write it with grok", "use 6.2 sol", "do it with
 opus"), add `--engine <engine>:<model>`: `claude:opus`, `codex:gpt-6.2-sol`, `grok:grok-4.7`,
 `opencode:<provider/model>` or `openrouter:<model>`. `--effort low|medium|high` sets reasoning
